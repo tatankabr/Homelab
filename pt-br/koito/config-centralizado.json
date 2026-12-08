@@ -1,0 +1,70 @@
+{
+  "sources": [
+    {
+      "type": "spotify",
+      "id": "spotify",
+      "name": "spotify",
+      "enable": true,
+      "configureAs": "source",
+      "data": {
+        "clientId": "[[MS_SPOTIFY_ID]]",
+        "clientSecret": "[[MS_SPOTIFY_SECRET]]",
+        "redirectUri": "https://scrobbler.example.com/callback",
+        "interval": 60
+      },
+      "options": {
+        "scrobbleBacklog": true
+      },
+      "clients": ["koito", "listenbrainz", "lastfm"]
+    },
+    {
+      "type": "endpointlz",
+      "id": "navidrome",
+      "name": "navidrome",
+      "enable": true,
+      "configureAs": "source",
+      "data": {
+        "token": "[[MS_NAVIDROME_TOKEN]]"
+      },
+      "clients": ["koito", "listenbrainz", "lastfm"]
+    }
+  ],
+  "clients": [
+    {
+      "type": "koito",
+      "id": "koito",
+      "name": "koito",
+      "enable": true,
+      "configureAs": "client",
+      "data": {
+        "url": "http://koito:4110",
+        "token": "[[MS_KOITO_TOKEN]]",
+        "username": "[[MS_KOITO_USER]]"
+      }
+    },
+    {
+      "type": "listenbrainz",
+      "id": "listenbrainz",
+      "name": "listenbrainz",
+      "enable": true,
+      "configureAs": "client",
+      "data": {
+        "url": "https://api.listenbrainz.org",
+        "token": "[[MS_LB_TOKEN]]",
+        "username": "[[MS_LB_USER]]"
+      }
+    },
+    {
+      "type": "lastfm",
+      "id": "lastfm",
+      "name": "lastfm",
+      "enable": true,
+      "configureAs": "client",
+      "data": {
+        "apiKey": "[[MS_LASTFM_KEY]]",
+        "secret": "[[MS_LASTFM_SECRET]]",
+        "redirectUri": "https://scrobbler.example.com/lastfm/callback"
+      }
+    }
+  ]
+}

@@ -1,0 +1,51 @@
+  # =====================================================
+  # SCROBBLES (Koito + multi-scrobbler)
+  # Koito v0.3.x uses embedded SQLite (no Postgres).
+  # Do not set KOITO_DATABASE_URL: on v0.3+ it prevents startup.
+  # Flow (nothing existing changes) — FIRST STAGE; see koito-guide.md:
+  #   Spotify + Navidrome -> ListenBrainz -> multi-scrobbler (reads) -> Koito
+  #   Last.fm stays as is
+  # =====================================================
+
+
+  koito:
+    image: gabehf/koito:latest
+    container_name: koito
+    restart: unless-stopped
+    ports:
+      - "4110:4110"
+    environment:
+      - KOITO_DEFAULT_USERNAME=${KOITO_DEFAULT_USERNAME}
+      - KOITO_DEFAULT_PASSWORD=${KOITO_DEFAULT_PASSWORD}
+      # Pins the timezone: the recap "year" rolls over at midnight in ${TZ}.
+      - KOITO_FORCE_TZ=${TZ}
+      # Only shows stats to logged-in users (optional, it's already behind Access).
+      - KOITO_LOGIN_GATE=true
+      # Optional: artist images via Last.fm (can reuse the Navidrome key).
+      - KOITO_LASTFM_API_KEY=${ND_LASTFM_APIKEY}
+    volumes:
+      - /Volume3/ssd/appdata/koito:/etc/koito
+
+
+  multi-scrobbler:
+    image: foxxmd/multi-scrobbler:latest
+    container_name: multi-scrobbler
+    user: "${PUID}:${PGID}"
+    restart: unless-stopped
+    depends_on:
+      - koito
+    ports:
+      - "9078:9078"
+    environment:
+      - TZ=${TZ}
+      # URL you open the dashboard from (Cloudflare Tunnel).
+      - BASE_URL=https://scrobbler.example.com
+      # Read by config.json via [[NAME]].
+      # MS_ prefix on purpose: KOITO_* inside the container makes MS
+      # try to create a Koito client "from ENV" and fail.
+      - MS_KOITO_TOKEN=${KOITO_API_KEY}
+      - MS_KOITO_USER=${KOITO_DEFAULT_USERNAME}
+      - MS_LB_TOKEN=${LISTENBRAINZ_TOKEN}
+      - MS_LB_USER=${LISTENBRAINZ_USERNAME}
+    volumes:
+      - /Volume3/ssd/appdata/multi-scrobbler:/config

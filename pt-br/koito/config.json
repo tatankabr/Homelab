@@ -1,0 +1,33 @@
+{
+  "sources": [
+    {
+      "type": "listenbrainz",
+      "id": "listenbrainz",
+      "name": "listenbrainz",
+      "enable": true,
+      "data": {
+        "url": "https://api.listenbrainz.org",
+        "token": "[[MS_LB_TOKEN]]",
+        "username": "[[MS_LB_USER]]"
+      },
+      "clients": [
+        "koito"
+      ],
+      "configureAs": "source"
+    }
+  ],
+  "clients": [
+    {
+      "type": "koito",
+      "id": "koito",
+      "name": "koito",
+      "enable": true,
+      "data": {
+        "url": "http://koito:4110",
+        "token": "[[MS_KOITO_TOKEN]]",
+        "username": "[[MS_KOITO_USER]]"
+      },
+      "configureAs": "client"
+    }
+  ]
+}

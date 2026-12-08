@@ -1,0 +1,485 @@
+# =====================================================
+# TERRAMASTER F2-424 · TOS 7 · Intel N95 · 8 GB
+# Docker Compose principal: SOMENTE serviços ATIVOS
+#
+# Arquivo no NAS: /Volume3/ssd/docker-compose.yml
+# Variáveis gerais (PUID, PGID, TZ etc.): .env (ver env.example)
+# Documentação completa: STACK.md (mesma pasta deste arquivo)
+# Serviços desativados: docker-compose.inativos.yml
+#
+# Segredos:
+#   /Volume3/ssd/.env                          -> variáveis ${...} deste arquivo
+#   /Volume3/ssd/appdata/digarr/digarr.env     -> env_file do Digarr
+#   /Volume3/ssd/appdata/multi-scrobbler/config.json -> lê segredos via [[MS_*]]
+#
+# Fora deste arquivo:
+#   - Plex: instalado nativamente pelo TOS (não é afetado pelo compose)
+#   - Worker do AudioMuse: roda no notebook Windows (compose próprio)
+#
+# Dados:
+#   /Volume3/ssd/appdata          -> configurações e dados persistentes (SSD)
+#   /Volume3/ssd/music            -> biblioteca musical principal
+#   /Volume3/ssd/musicoctofiesta  -> downloads do Octo-fiesta (curadoria)
+#   /Volume3/ssd/obsidian         -> vault do Obsidian
+#   /Volume2/data                 -> downloads e mídia principal (HDD)
+#   /Volume1/Media                -> conteúdo baixado manualmente (HDD menor)
+#
+# Comandos (sempre em /Volume3/ssd):
+#   docker compose config --quiet         # valida
+#   docker compose pull && docker compose up -d
+#   docker image prune -a                 # limpa imagens antigas
+# =====================================================
+
+
+services:
+
+
+  # =====================================================
+  # VPN E DOWNLOADS
+  # qBittorrent e cross-seed usam a rede do Gluetun:
+  # as portas deles são publicadas no bloco do gluetun,
+  # e o Cloudflare Tunnel aponta para http://gluetun:8080.
+  # =====================================================
+
+
+  gluetun:
+    image: qmcgaw/gluetun
+    container_name: gluetun
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    environment:
+      - TZ=${TZ}
+      - VPN_SERVICE_PROVIDER=protonvpn
+      - VPN_TYPE=openvpn
+      # Usuário OpenVPN do painel do ProtonVPN (não é o login da conta)
+      - OPENVPN_USER=${OPENVPN_USER}
+      - OPENVPN_PASSWORD=${OPENVPN_PASSWORD}
+      - VPN_PORT_FORWARDING=on
+      - SERVER_COUNTRIES=${VPN_SERVER_COUNTRIES}
+      # Port forwarding automático -> porta de escuta do qBittorrent
+      - VPN_PORT_FORWARDING_UP_COMMAND=/bin/sh -c "wget -O- --retry-connrefused --post-data 'json={\"listen_port\":{{PORT}},\"current_network_interface\":\"{{VPN_INTERFACE}}\",\"random_port\":false,\"upnp\":false}' http://127.0.0.1:8080/api/v2/app/setPreferences 2>&1"
+      - VPN_PORT_FORWARDING_DOWN_COMMAND=/bin/sh -c "wget -O- --retry-connrefused --post-data 'json={\"listen_port\":0,\"current_network_interface\":\"lo\"}' http://127.0.0.1:8080/api/v2/app/setPreferences 2>&1"
+    volumes:
+      - /Volume3/ssd/appdata/gluetun:/gluetun
+    ports:
+      - "8080:8080" # WebUI do qBittorrent
+      - "2468:2468" # API do cross-seed
+    restart: unless-stopped
+
+
+  qbittorrent:
+    image: lscr.io/linuxserver/qbittorrent:latest
+    container_name: qbittorrent
+    network_mode: "service:gluetun"
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - TZ=${TZ}
+      - WEBUI_PORT=8080
+    volumes:
+      - /Volume3/ssd/appdata/qbittorrent:/config
+      - /Volume2/data:/data
+      - /Volume2/data/comics:/comics
+      # Fora da automação: conteúdo baixado manualmente no HDD menor.
+      - /Volume1/Media/series-manuais:/series-manuais
+      - /Volume1/Media/filmes-manuais:/filmes-manuais
+      - /Volume1/Media/anime:/anime
+    restart: unless-stopped
+
+
+  cross-seed:
+    image: ghcr.io/cross-seed/cross-seed:6
+    container_name: cross-seed
+    user: "${PUID}:${PGID}"
+    network_mode: "service:gluetun"
+    depends_on:
+      - qbittorrent
+      - prowlarr
+    volumes:
+      - /Volume3/ssd/appdata/cross-seed:/config
+      - /Volume2/data:/data
+    command: daemon
+    restart: unless-stopped
+
+
+  # =====================================================
+  # INDEXADORES E AUTOMAÇÃO DE MÍDIA
+  # =====================================================
+
+
+  prowlarr:
+    image: lscr.io/linuxserver/prowlarr:latest
+    container_name: prowlarr
+    ports:
+      - "9696:9696"
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - TZ=${TZ}
+    volumes:
+      - /Volume3/ssd/appdata/prowlarr:/config
+    restart: unless-stopped
+
+
+  sonarr:
+    image: lscr.io/linuxserver/sonarr:latest
+    container_name: sonarr
+    ports:
+      - "8990:8989" # 8989 no host é usada pelo TOS 7
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - TZ=${TZ}
+    volumes:
+      - /Volume3/ssd/appdata/sonarr:/config
+      - /Volume2/data:/data
+    restart: unless-stopped
+
+
+  radarr:
+    image: lscr.io/linuxserver/radarr:latest
+    container_name: radarr
+    ports:
+      - "7878:7878"
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - TZ=${TZ}
+    volumes:
+      - /Volume3/ssd/appdata/radarr:/config
+      - /Volume2/data:/data
+    restart: unless-stopped
+
+
+  bazarr:
+    image: lscr.io/linuxserver/bazarr:latest
+    container_name: bazarr
+    ports:
+      - "6767:6767"
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - TZ=${TZ}
+    volumes:
+      - /Volume3/ssd/appdata/bazarr:/config
+      - /Volume2/data:/data
+    restart: unless-stopped
+
+
+  jellyseerr:
+    image: fallenbagel/jellyseerr:latest
+    container_name: jellyseerr
+    ports:
+      - "5055:5055"
+    environment:
+      - TZ=${TZ}
+    volumes:
+      - /Volume3/ssd/appdata/jellyseerr:/app/config
+    restart: unless-stopped
+
+
+  # Fork da comunidade desde 15/10/2026 (drop-in do agregarr/agregarr).
+  # Repositório: https://github.com/bitr8/agregarr-dev
+  agregarr:
+    image: bitr8/agregarr:latest
+    container_name: agregarr
+    ports:
+      - "7171:7171"
+    environment:
+      - TZ=${TZ}
+    volumes:
+      - /Volume3/ssd/appdata/agregarr:/app/config
+    restart: unless-stopped
+
+
+  # =====================================================
+  # MÚSICA: servidor, downloads e descoberta
+  # =====================================================
+
+
+  navidrome:
+    image: deluan/navidrome:latest
+    container_name: navidrome
+    user: "${PUID}:${PGID}"
+    ports:
+      - "4533:4533"
+    environment:
+      ND_LOGLEVEL: info
+      # Chave do Last.fm: usada para biografias/imagens de artistas.
+      # O scrobble do Last.fm fica DESLIGADO na UI (Personal); quem scrobbla é o multi-scrobbler.
+      ND_LASTFM_ENABLED: "true"
+      ND_LASTFM_APIKEY: ${ND_LASTFM_APIKEY}
+      ND_LASTFM_SECRET: ${ND_LASTFM_SECRET}
+      # Scrobbles vão para o multi-scrobbler (API compatível com ListenBrainz).
+      # Na UI (Personal -> ListenBrainz), o token é o valor de MS_NAVIDROME_TOKEN.
+      ND_LISTENBRAINZ_BASEURL: http://multi-scrobbler:9078/1/
+      ND_PLUGINS_ENABLED: "true"
+      ND_PLUGINS_AUTORELOAD: "true"
+      ND_AGENTS: audiomuseai,lastfm,deezer
+      ND_DEVARTISTINFOTIMETOLIVE: 1s
+    volumes:
+      - /Volume3/ssd/appdata/navidrome:/data
+      - /Volume3/ssd/music:/music:ro
+      # Biblioteca adicional (Settings -> Libraries). Montar em /musicoctofiesta,
+      # nunca em /music/octofiesta (/music é somente leitura).
+      - /Volume3/ssd/musicoctofiesta:/musicoctofiesta:ro
+    restart: unless-stopped
+
+
+  # Proxy Subsonic: busca no Qobuz e baixa para /Volume3/ssd/musicoctofiesta.
+  # Clientes (NaviBeat) apontam para octofiesta.example.com, não para o Navidrome.
+  octo-fiesta:
+    image: ghcr.io/v1ck3s/octo-fiesta:latest
+    container_name: octo-fiesta
+    depends_on:
+      - navidrome
+    ports:
+      - "5274:8080"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Production
+      - ASPNETCORE_URLS=http://+:8080
+
+      # Navidrome
+      - Subsonic__Url=${SUBSONIC_URL}
+      - Subsonic__MusicService=${MUSIC_SERVICE}
+      - Subsonic__AdminUsername=${SUBSONIC_ADMIN_USERNAME}
+      - Subsonic__AdminPassword=${SUBSONIC_ADMIN_PASSWORD}
+
+      # Downloads
+      - Library__DownloadPath=/app/downloads
+
+      # Comportamento
+      - Subsonic__StorageMode=${STORAGE_MODE}
+      - Subsonic__DownloadMode=${DOWNLOAD_MODE}
+      - Subsonic__AutoUpgradeQuality=${AUTO_UPGRADE_QUALITY}
+      - Subsonic__MaxConcurrentDownloads=${MAX_CONCURRENT_DOWNLOADS}
+      - Subsonic__DisableLibraryScan=${DISABLE_LIBRARY_SCAN}
+
+      # Organização
+      - Subsonic__FolderTemplate=${FOLDER_TEMPLATE}
+
+      # Playlists
+      - Subsonic__EnableExternalPlaylists=${ENABLE_EXTERNAL_PLAYLISTS}
+      - Subsonic__PlaylistsDirectory=${PLAYLISTS_DIRECTORY}
+
+      # Qobuz (provedor em uso). Deezer desativado: ver docker-compose.inativos.yml
+      - Qobuz__UserAuthToken=${QOBUZ_USER_AUTH_TOKEN}
+      - Qobuz__UserId=${QOBUZ_USER_ID}
+      - Qobuz__Quality=${QOBUZ_QUALITY}
+    volumes:
+      - ${DOWNLOAD_PATH}:/app/downloads
+    restart: unless-stopped
+
+
+  # Descoberta musical com PGlite embutido (sem Postgres).
+  # Segredos em /Volume3/ssd/appdata/digarr/digarr.env (ver digarr.env.example).
+  # Guardar a DIGARR_ENCRYPTION_KEY em local seguro, separada dos backups.
+  digarr:
+    image: docker.io/iuliandita/digarr:latest
+    container_name: digarr
+    user: "${PUID}:${PGID}"
+    env_file:
+      - /Volume3/ssd/appdata/digarr/digarr.env
+    environment:
+      PORT: "3000"
+      DB_PATH: /app/data
+      # Vazios de propósito: forçam o PGlite em vez de um Postgres externo.
+      DATABASE_URL: ""
+      DB_HOST: ""
+    ports:
+      - "3001:3000"
+    healthcheck:
+      test: ["CMD", "/app/healthcheck.sh"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    read_only: true
+    volumes:
+      - /Volume3/ssd/appdata/digarr/data:/app/data
+      - /Volume3/ssd/appdata/digarr/backups:/app/backups
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    deploy:
+      resources:
+        limits:
+          memory: 768M
+          cpus: "2.0"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    restart: unless-stopped
+
+
+  # =====================================================
+  # AUDIOMUSE-AI (análise sônica para o Navidrome)
+  # No NAS ficam só a interface (flask), o Postgres e o Redis.
+  # O worker roda no notebook Windows e acessa Postgres (5432)
+  # e Redis (6380) pela rede local: por isso essas portas
+  # ficam publicadas. Não publicar no Cloudflare Tunnel.
+  # =====================================================
+
+
+  audiomuse-postgres:
+    image: postgres:15-alpine
+    container_name: audiomuse-postgres
+    environment:
+      POSTGRES_USER: audiomuse
+      POSTGRES_PASSWORD: ${AUDIOMUSE_DB_PASSWORD}
+      POSTGRES_DB: audiomusedb
+    ports:
+      - "5432:5432" # usado pelo worker do notebook
+    volumes:
+      - /Volume3/ssd/appdata/audiomuse/postgres:/var/lib/postgresql/data
+    restart: unless-stopped
+
+
+  audiomuse-redis:
+    image: redis:7-alpine
+    container_name: audiomuse-redis
+    ports:
+      - "6380:6379" # 6379 no host já estava em uso; usado pelo worker do notebook
+    volumes:
+      - /Volume3/ssd/appdata/audiomuse/redis:/data
+    restart: unless-stopped
+
+
+  audiomuse:
+    image: ghcr.io/neptunehub/audiomuse-ai:latest
+    container_name: audiomuse
+    depends_on:
+      - audiomuse-postgres
+      - audiomuse-redis
+    ports:
+      - "8000:8000"
+    environment:
+      SERVICE_TYPE: flask
+      TZ: ${TZ}
+      POSTGRES_USER: audiomuse
+      POSTGRES_PASSWORD: ${AUDIOMUSE_DB_PASSWORD}
+      POSTGRES_DB: audiomusedb
+      POSTGRES_HOST: audiomuse-postgres
+      POSTGRES_PORT: 5432
+      REDIS_URL: redis://audiomuse-redis:6379/0
+      TEMP_DIR: /app/temp_audio
+    volumes:
+      - /Volume3/ssd/appdata/audiomuse/temp:/app/temp_audio
+    restart: unless-stopped
+
+
+  # =====================================================
+  # SCROBBLES (Koito + multi-scrobbler) · plano centralizado, ativo desde 05/12/2026
+  #
+  #   Spotify ──(app de dev, polling)──┐
+  #                                    ├──> multi-scrobbler ──> Koito + ListenBrainz + Last.fm
+  #   Navidrome ──(API ListenBrainz)───┘
+  #
+  # Config das fontes/destinos: /Volume3/ssd/appdata/multi-scrobbler/config.json
+  # (cópia do koito/config-centralizado.json; só é lido no start).
+  # =====================================================
+
+
+  # Koito v0.3.x: SQLite embutido. NÃO definir KOITO_DATABASE_URL (impede o start).
+  # Roda como root (imagem oficial); a pasta não precisa de chown.
+  koito:
+    image: gabehf/koito:latest
+    container_name: koito
+    ports:
+      - "4110:4110"
+    environment:
+      # Só valem no primeiro start (criação do usuário).
+      - KOITO_DEFAULT_USERNAME=${KOITO_DEFAULT_USERNAME}
+      - KOITO_DEFAULT_PASSWORD=${KOITO_DEFAULT_PASSWORD}
+      # O "ano" da retrospectiva vira à meia-noite do fuso ${TZ}.
+      - KOITO_FORCE_TZ=${TZ}
+      # Estatísticas só para quem está logado.
+      - KOITO_LOGIN_GATE=true
+      # Imagens de artistas via Last.fm (mesma chave do Navidrome).
+      - KOITO_LASTFM_API_KEY=${ND_LASTFM_APIKEY}
+      # Import pontual de intervalo (recuperação). Descomentar só durante o import:
+      # - KOITO_IMPORT_AFTER_UNIX=
+      # - KOITO_IMPORT_BEFORE_UNIX=
+      # - KOITO_THROTTLE_IMPORTS_MS=50
+    volumes:
+      - /Volume3/ssd/appdata/koito:/etc/koito
+    restart: unless-stopped
+
+
+  multi-scrobbler:
+    image: foxxmd/multi-scrobbler:latest
+    container_name: multi-scrobbler
+    user: "${PUID}:${PGID}"
+    depends_on:
+      - koito
+    ports:
+      - "9078:9078"
+    environment:
+      - TZ=${TZ}
+      # URL pública do painel. Com https, o login só funciona pelo hostname do túnel.
+      # Também define os callbacks do Spotify e do Last.fm.
+      - BASE_URL=https://scrobbler.example.com
+      # Lidos pelo config.json via [[NOME]].
+      # Sempre com prefixo MS_: nomes KOITO_*, SPOTIFY_*, LASTFM_* dentro do
+      # container fazem o MS criar componentes "por ENV" e falhar.
+      - MS_KOITO_TOKEN=${KOITO_API_KEY}
+      - MS_KOITO_USER=${KOITO_DEFAULT_USERNAME}
+      - MS_LB_TOKEN=${LISTENBRAINZ_TOKEN}
+      - MS_LB_USER=${LISTENBRAINZ_USERNAME}
+      - MS_SPOTIFY_ID=${SPOTIFY_CLIENT_ID}
+      - MS_SPOTIFY_SECRET=${SPOTIFY_CLIENT_SECRET}
+      - MS_NAVIDROME_TOKEN=${MS_NAVIDROME_TOKEN}
+      - MS_LASTFM_KEY=${ND_LASTFM_APIKEY}
+      - MS_LASTFM_SECRET=${ND_LASTFM_SECRET}
+    volumes:
+      - /Volume3/ssd/appdata/multi-scrobbler:/config
+    restart: unless-stopped
+
+
+  # =====================================================
+  # SINCRONIZAÇÃO
+  # =====================================================
+
+
+  syncthing:
+    image: lscr.io/linuxserver/syncthing:latest
+    container_name: syncthing
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - TZ=${TZ}
+    volumes:
+      - /Volume3/ssd/appdata/syncthing:/config
+      - /Volume3/ssd/obsidian:/obsidian
+      - /Volume3/ssd/music:/music
+      - /Volume2/data/books:/books
+      - /Volume3/ssd/musicoctofiesta:/musicoctofiesta
+    ports:
+      - "8384:8384"       # Web UI
+      - "22000:22000/tcp" # tráfego de sync
+      - "22000:22000/udp"
+      - "21027:21027/udp" # descoberta na LAN
+    restart: unless-stopped
+
+
+  # =====================================================
+  # ACESSO EXTERNO
+  # Rotas (Published Application Routes) apontam para nome_do_container:porta_interna.
+  # Lista completa de hostnames e políticas de Access: STACK.md.
+  # =====================================================
+
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: cloudflared
+    command: tunnel --no-autoupdate run
+    environment:
+      - TUNNEL_TOKEN=${TUNNEL_TOKEN}
+    restart: unless-stopped

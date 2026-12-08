@@ -1,0 +1,23 @@
+# Secrets: never commit the real files, only the *.example ones
+.env
+.env.*
+!env.example
+digarr.env
+*.env
+!*.env.example
+
+# Backups and local copies
+*.bak
+*.bak-*
+docker-compose.yml.bak*
+config.json.bak*
+
+# Container data, in case the repo lives inside the volume
+appdata/
+
+# Listening history exports (personal data)
+*.zip
+
+# OS files
+.DS_Store
+Thumbs.db

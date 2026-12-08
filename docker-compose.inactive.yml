@@ -1,0 +1,141 @@
+# =====================================================
+# TERRAMASTER F2-424 · DISABLED services (reference)
+#
+# Each service's configuration and data are still kept in /Volume3/ssd/appdata.
+#
+# This file is NOT used day to day. To re-enable a service:
+#   1. Copy its block into "services:" in the main docker-compose.yml.
+#   2. Uncomment the variables listed in the block in .env.
+#   3. docker compose up -d <service>
+#
+# To check that a block is valid without changing anything:
+#   docker compose -f docker-compose.yml -f docker-compose.inactive.yml config --quiet
+# (don't run "up" with both files together: that starts ALL inactive services.)
+# =====================================================
+
+
+services:
+
+
+  # -----------------------------------------------------
+  # Tautulli · Plex monitoring
+  # Disabled: configuration kept in case it's re-enabled.
+  # Tunnel hostname: none.
+  # -----------------------------------------------------
+  tautulli:
+    image: ghcr.io/tautulli/tautulli
+    container_name: tautulli
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - TZ=${TZ}
+    volumes:
+      - /Volume3/ssd/appdata/tautulli:/config
+    ports:
+      - "8282:8181"
+    restart: unless-stopped
+
+
+  # -----------------------------------------------------
+  # YACReader Library Server · comics and manga
+  # Disabled: reading happens in other apps.
+  # Library commands in the "Inactive services" section of STACK.md.
+  # -----------------------------------------------------
+  yacreaderlibrary-server:
+    image: xthursdayx/yacreaderlibrary-server-docker:latest # there's also a 7zip variant
+    container_name: yacreaderlibrary-server
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - TZ=${TZ}
+    volumes:
+      - /Volume3/ssd/appdata/yacreader:/config
+      - /Volume2/data/mangas:/mangas
+      - /Volume2/data/comics:/comics
+    ports:
+      - "8180:8080"
+    restart: unless-stopped
+
+
+  # -----------------------------------------------------
+  # Stirling-PDF
+  # Disabled: not in use right now; configuration and data kept.
+  # Variables in .env: STIRLING_USER, STIRLING_PASSWORD.
+  # Tunnel: stirling.example.com -> http://stirling-pdf:8080
+  # (the desktop app doesn't work behind Access OTP).
+  # -----------------------------------------------------
+  stirling-pdf:
+    image: stirlingtools/stirling-pdf:latest
+    container_name: stirling-pdf
+    ports:
+      - "8081:8080"
+    environment:
+      - TZ=${TZ}
+      - DISABLE_ADDITIONAL_FEATURES=false
+      - SECURITY_ENABLELOGIN=true
+      - SECURITY_INITIALLOGIN_USERNAME=${STIRLING_USER}
+      - SECURITY_INITIALLOGIN_PASSWORD=${STIRLING_PASSWORD}
+      - LANGS=pt_BR
+    volumes:
+      - /Volume3/ssd/appdata/stirling/configs:/configs
+      - /Volume3/ssd/appdata/stirling/tessdata:/usr/share/tessdata
+      - /Volume3/ssd/appdata/stirling/logs:/logs
+      - /Volume3/ssd/appdata/stirling/pipeline:/pipeline
+    restart: unless-stopped
+
+
+  # -----------------------------------------------------
+  # AudioMuse worker ON THE NAS
+  # Disabled: made the NAS unstable (~30 tracks/hour and freezes).
+  # The worker in use runs on a Windows laptop, pointing to
+  # audiomuse-postgres (5432) and audiomuse-redis (6380) via the NAS IP.
+  # Depends on audiomuse-postgres and audiomuse-redis from the main compose file.
+  # -----------------------------------------------------
+  audiomuse-worker:
+    image: ghcr.io/neptunehub/audiomuse-ai:latest
+    container_name: audiomuse-worker
+    depends_on:
+      - audiomuse-postgres
+      - audiomuse-redis
+    environment:
+      SERVICE_TYPE: worker
+      TZ: ${TZ}
+      POSTGRES_USER: audiomuse
+      POSTGRES_PASSWORD: ${AUDIOMUSE_DB_PASSWORD}
+      POSTGRES_DB: audiomusedb
+      POSTGRES_HOST: audiomuse-postgres
+      POSTGRES_PORT: 5432
+      REDIS_URL: redis://audiomuse-redis:6379/0
+      TEMP_DIR: /app/temp_audio
+    volumes:
+      - /Volume3/ssd/appdata/audiomuse/temp:/app/temp_audio
+    restart: unless-stopped
+
+
+# =====================================================
+# DISABLED SNIPPETS INSIDE ACTIVE SERVICES
+# (not services; copy into the indicated block)
+# =====================================================
+#
+# --- Octo-fiesta · Deezer (disabled) ---
+# Reason: Qobuz handles multi-artist metadata better.
+# To switch back: in the octo-fiesta block, replace the 3 Qobuz__* lines with these,
+# adjust MUSIC_SERVICE in .env and uncomment the DEEZER_* variables in .env.
+#      - Deezer__Arl=${DEEZER_ARL}
+#      - Deezer__ArlFallback=${DEEZER_ARL_FALLBACK}
+#      - Deezer__Quality=${DEEZER_QUALITY}
+#
+# --- Koito · ListenBrainz relay (future alternative, NOT tested) ---
+# Only makes sense if Spotify goes away and multi-scrobbler is removed.
+# Step by step in the "Future alternative" section of STACK.md.
+#   koito block:
+#      - KOITO_ENABLE_LBZ_RELAY=true
+#      - KOITO_LBZ_RELAY_URL=https://api.listenbrainz.org/1
+#      - KOITO_LBZ_RELAY_TOKEN=${LISTENBRAINZ_TOKEN}
+#   navidrome block:
+#      ND_LISTENBRAINZ_BASEURL: http://koito:4110/apis/listenbrainz/1/
+#
+# --- Rewind (bernardogiordano/rewind) · SKETCH, not deployed ---
+# Yearly recap that reads navidrome.db read-only (only sees Navidrome listens).
+# Reserved host port: 42000 (8000 is taken by AudioMuse).
+# Block to be written when deployed.
