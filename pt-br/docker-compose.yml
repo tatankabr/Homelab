@@ -168,15 +168,25 @@ services:
     restart: unless-stopped
 
 
-  jellyseerr:
-    image: fallenbagel/jellyseerr:latest
-    container_name: jellyseerr
+  # Seerr: sucessor do Jellyseerr/Overseerr (09/12/2026). Roda como o usuário `node`
+  # da imagem (UID 1000), e não PUID/PGID: a pasta de config precisa ser de 1000:1000.
+  # Sem diretiva `user:`; `init: true` é obrigatório (a imagem não tem init próprio).
+  seerr:
+    image: ghcr.io/seerr-team/seerr:latest
+    init: true
+    container_name: seerr
     ports:
       - "5055:5055"
     environment:
       - TZ=${TZ}
     volumes:
-      - /Volume3/ssd/appdata/jellyseerr:/app/config
+      - /Volume3/ssd/appdata/seerr:/app/config
+    healthcheck:
+      test: wget --no-verbose --tries=1 --spider http://localhost:5055/api/v1/settings/public || exit 1
+      start_period: 20s
+      timeout: 3s
+      interval: 15s
+      retries: 3
     restart: unless-stopped
 
 

@@ -45,7 +45,7 @@ Um NAS TerraMaster roda tudo num **único Docker Compose** (`/Volume3/ssd/docker
  ┌──────────────────────────┼─────────────────────────────────────────┐
  │ Downloads      gluetun (ProtonVPN) ─┬─ qbittorrent                  │
  │                                      └─ cross-seed                   │
- │ Automação      prowlarr · sonarr · radarr · bazarr · jellyseerr ·    │
+ │ Automação      prowlarr · sonarr · radarr · bazarr · seerr ·         │
  │                agregarr                                             │
  │ Música         navidrome · octo-fiesta · digarr ·                   │
  │                audiomuse (+ postgres + redis)                       │
@@ -142,7 +142,7 @@ No plano gratuito, cada Application protege até 5 hostnames. Por isso existem v
 
 | Hostname | Rota (Service) | Proteção |
 |---|---|---|
-| `jelly.example.com` | `http://jellyseerr:5055` | Access OTP (App 1) |
+| `jelly.example.com` | `http://seerr:5055` | Access OTP (App 1) |
 | `radarr.example.com` | `http://radarr:7878` | Access OTP (App 1) |
 | `sonarr.example.com` | `http://sonarr:8989` | Access OTP (App 1) |
 | `prowlarr.example.com` | `http://prowlarr:9696` | Access OTP (App 1) |
@@ -166,7 +166,7 @@ No plano gratuito, cada Application protege até 5 hostnames. Por isso existem v
 | 3001 | digarr | 3000 | |
 | 4110 | koito | 4110 | |
 | 4533 | navidrome | 4533 | |
-| 5055 | jellyseerr | 5055 | |
+| 5055 | seerr | 5055 | |
 | 5274 | octo-fiesta | 8080 | |
 | 5432 | audiomuse-postgres | 5432 | Usada pelo worker do notebook |
 | 6380 | audiomuse-redis | 6379 | 6379 já estava ocupada; usada pelo worker do notebook |
@@ -198,7 +198,7 @@ Portas reservadas para serviços inativos ou planejados: 8081 (Stirling), 8180 (
 | sonarr | Séries | `lscr.io/linuxserver/sonarr` |
 | radarr | Filmes | `lscr.io/linuxserver/radarr` |
 | bazarr | Legendas | `lscr.io/linuxserver/bazarr` |
-| jellyseerr | Pedidos de mídia | `fallenbagel/jellyseerr` |
+| seerr | Pedidos de mídia (sucessor do Jellyseerr) | `ghcr.io/seerr-team/seerr` |
 | agregarr | Coleções/listas no Plex; baixa ausentes de listas do Trakt via Radarr/Sonarr | `bitr8/agregarr` |
 | navidrome | Servidor de música (Subsonic) | `deluan/navidrome` |
 | octo-fiesta | Proxy Subsonic com downloads do Qobuz | `ghcr.io/v1ck3s/octo-fiesta` |
@@ -239,11 +239,12 @@ Portas reservadas para serviços inativos ou planejados: 8081 (Stirling), 8180 (
 - **Prowlarr**: indexadores, sincronizados com Sonarr e Radarr (Settings → Apps, chave de API de cada um). Cliente de download: qBittorrent em `gluetun:8080`.
 - **Sonarr / Radarr**: root folders dentro de `/data`. Cliente de download: qBittorrent. Notificações no Discord: **Settings → Connect → Discord**, com a Webhook URL do canal (Discord → canal → Integrations → Webhooks), gatilhos *On Download* e *On Upgrade*.
 - **Bazarr**: legendas para o que está em `/data`.
-- **Jellyseerr**: pedidos de filmes e séries, encaminhados ao Sonarr/Radarr. Pouco usado desde que as listas do Trakt passaram pelo Agregarr. Publicado como `jelly.example.com`.
+- **Seerr** (antigo Jellyseerr): pedidos de filmes e séries, encaminhados ao Sonarr/Radarr. Pouco usado desde que as listas do Trakt passaram pelo Agregarr. Publicado como `jelly.example.com`. Desde 09/12/2026 usa a imagem oficial `ghcr.io/seerr-team/seerr` (o Jellyseerr foi descontinuado e virou Seerr; os dados são migrados sozinhos no primeiro start).
+  - Diferente dos outros serviços, roda como o usuário `node` da imagem (UID 1000), sem `PUID`/`PGID`: a pasta `appdata/seerr` precisa pertencer a `1000:1000`. O bloco do compose precisa de `init: true`.
 - **Agregarr**: desde 15/10/2026 usa o fork `bitr8/agregarr` (o original parou de receber atualizações). Drop-in, mesmos volumes. Repositório: https://github.com/bitr8/agregarr-dev.
   - **Listas do Trakt → downloads:** o Agregarr lê listas do Trakt (por exemplo, a watchlist) e cria coleções no Plex a partir delas. Com a opção de baixar itens ausentes ligada na coleção, o que ainda não está na biblioteca vai **direto para o Radarr (filmes) e o Sonarr (séries)**. Assim, para adicionar algo, basta colocá-lo numa lista do Trakt.
   - Intervalo de sincronização definido por lista: o padrão para listas que mudam com frequência (como a watchlist) e um período bem maior para listas estáveis.
-  - Por causa dessa integração, o Jellyseerr ficou pouco usado e é em parte redundante.
+  - Por causa dessa integração, o Seerr ficou pouco usado e é em parte redundante.
 
 Referências: [Servarr Wiki](https://wiki.servarr.com/), [TRaSH Guides](https://trash-guides.info/).
 
@@ -306,7 +307,7 @@ Referências: [Servarr Wiki](https://wiki.servarr.com/), [TRaSH Guides](https://
 
 ### 5.6 Plex (fora do Docker)
 
-Instalado pelo sistema de apps do TOS 7. Não é afetado por `docker compose up/down`. O Agregarr e o Jellyseerr conversam com ele.
+Instalado pelo sistema de apps do TOS 7. Não é afetado por `docker compose up/down`. O Agregarr e o Seerr conversam com ele.
 
 ---
 
@@ -316,7 +317,7 @@ Instalado pelo sistema de apps do TOS 7. Não é afetado por `docker compose up/
 
 ```
 Trakt (watchlist/listas) ──> Agregarr (itens ausentes) ──┐
-Jellyseerr (pedido, pouco usado) ─────────────────────────┴──> Sonarr / Radarr ──> Prowlarr (indexadores)
+Seerr (pedido, pouco usado) ──────────────────────────────┴──> Sonarr / Radarr ──> Prowlarr (indexadores)
                                                                     │
                                                                     └──> qBittorrent (via Gluetun/ProtonVPN) ──> /Volume2/data
                                                                                │
@@ -403,6 +404,8 @@ Verifique o lockfile antes de investigar rede, VPN ou portas.
 
 **App Subsonic não conecta de fora de casa**: confira se o hostname não foi colocado por engano numa Application do Access. Navidrome e Octo-fiesta precisam ficar fora do OTP.
 
+**Seerr reiniciando em loop ou com `EACCES`/permission denied em `/app/config`**: a pasta não pertence ao UID 1000. Corrija com `docker run --rm -v /Volume3/ssd/appdata/seerr:/data alpine chown -R 1000:1000 /data` e suba de novo.
+
 **NAS lento ou travando**: confira se o `audiomuse-worker` não foi reativado no NAS por engano (`docker ps`).
 
 ---
@@ -422,7 +425,7 @@ Para backup consistente de Postgres (AudioMuse) e SQLite (Koito, Navidrome), par
 ### 9.2 Reconstruir do zero ou migrar de hardware
 
 1. Instale Docker no novo host e restaure `/Volume3/ssd` (compose, `.env`, appdata) e os caminhos de mídia.
-2. Garanta que o UID/GID do `PUID`/`PGID` exista e seja dono das pastas (`chown -R <PUID>:<PGID>` onde preciso).
+2. Garanta que o UID/GID do `PUID`/`PGID` exista e seja dono das pastas (`chown -R <PUID>:<PGID>` onde preciso). Exceção: `appdata/seerr` fica com `1000:1000`.
 3. `docker compose up -d`.
 4. O túnel volta sozinho: mesmo `TUNNEL_TOKEN` e mesmos nomes de container, sem mexer nas rotas.
 5. Ajuste o worker do AudioMuse no notebook para o IP novo do NAS.
@@ -476,6 +479,7 @@ docker exec yacreaderlibrary-server YACReaderLibraryServer remove-library <nome>
 
 - [ ] **Navidrome e Octo-fiesta**: para proteger mais, testar o Service Token em cada app cliente (o Symfonium aceita cabeçalhos pelo proxy) ou restringir por país no Cloudflare. Como o Octo-fiesta usa as credenciais de admin do Navidrome, essa senha precisa ser forte.
 - [ ] **Stirling**: retirar o hostname do túnel e da Application 2 enquanto o serviço estiver inativo (libera vaga para outro hostname).
+- [ ] **Seerr**: depois de alguns dias funcionando, apagar `appdata/jellyseerr` (cópia guardada para rollback) e a imagem antiga `fallenbagel/jellyseerr`.
 - [ ] **Imagens `latest`**: considerar fixar versões do Koito e do multi-scrobbler.
 
 ---
@@ -494,3 +498,4 @@ docker exec yacreaderlibrary-server YACReaderLibraryServer remove-library <nome>
 | 04-05/12/2026 | Koito e multi-scrobbler; import do histórico do ListenBrainz |
 | 05/12/2026 | Scrobbles centralizados no multi-scrobbler (Spotify + Navidrome → Koito, ListenBrainz, Last.fm) |
 | 05/12/2026 | Compose consolidado (ativos/inativos), env.example e esta documentação |
+| 09/12/2026 | Jellyseerr (descontinuado) trocado pelo Seerr (`ghcr.io/seerr-team/seerr`): serviço, container e pasta de config renomeados para `seerr`, `init: true`, config com dono 1000:1000, rota do túnel trocada para `http://seerr:5055` |

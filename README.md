@@ -17,7 +17,7 @@ My home server setup: media (movies, TV, music), music discovery, listening stat
 | Area | Services |
 |---|---|
 | Downloads | Gluetun (ProtonVPN with port forwarding), qBittorrent, cross-seed |
-| Media automation | Prowlarr, Sonarr, Radarr, Bazarr, Jellyseerr, Agregarr (Trakt lists → Radarr/Sonarr) |
+| Media automation | Prowlarr, Sonarr, Radarr, Bazarr, Seerr, Agregarr (Trakt lists → Radarr/Sonarr) |
 | Music | Navidrome, Octo-fiesta (Subsonic proxy with downloads), Digarr, AudioMuse-AI (+ Postgres and Redis) |
 | Scrobbles | multi-scrobbler (hub) and Koito (stats and yearly recap) |
 | Sync | Syncthing |

@@ -17,7 +17,7 @@ Setup do meu servidor doméstico: mídia (filmes, séries, música), descoberta 
 | Área | Serviços |
 |---|---|
 | Downloads | Gluetun (ProtonVPN com port forwarding), qBittorrent, cross-seed |
-| Automação de mídia | Prowlarr, Sonarr, Radarr, Bazarr, Jellyseerr, Agregarr |
+| Automação de mídia | Prowlarr, Sonarr, Radarr, Bazarr, Seerr, Agregarr |
 | Música | Navidrome, Octo-fiesta (proxy Subsonic com downloads), Digarr, AudioMuse-AI (+ Postgres e Redis) |
 | Scrobbles | multi-scrobbler (hub) e Koito (estatísticas e retrospectiva) |
 | Sincronização | Syncthing |
