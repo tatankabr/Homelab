@@ -6,7 +6,7 @@ Arquivos que acompanham este documento, na mesma pasta:
 
 | Arquivo | Vai para | Conteúdo |
 |---|---|---|
-| [docker-compose.yml](docker-compose.yml) | `/Volume3/ssd/docker-compose.yml` | Só os 19 serviços ativos |
+| [docker-compose.yml](docker-compose.yml) | `/Volume3/ssd/docker-compose.yml` | Só os 20 serviços ativos |
 | [docker-compose.inativos.yml](docker-compose.inativos.yml) | Guardar junto, não usar no dia a dia | Serviços e trechos desativados |
 | [env.example](env.example) | Modelo do `/Volume3/ssd/.env` | Nomes de todas as variáveis, sem valores |
 | [digarr.env.example](digarr.env.example) | Modelo do `/Volume3/ssd/appdata/digarr/digarr.env` | Variáveis do Digarr |
@@ -50,6 +50,7 @@ Um NAS TerraMaster roda tudo num **único Docker Compose** (`/Volume3/ssd/docker
  │ Música         navidrome · octo-fiesta · digarr ·                   │
  │                audiomuse (+ postgres + redis)                       │
  │ Scrobbles      multi-scrobbler · koito                              │
+ │ Utilitários    metube (yt-dlp, downloads avulsos)                   │
  │ Sync           syncthing                                            │
  └─────────────────────────────────────────────────────────────────────┘
 
@@ -131,6 +132,7 @@ Um NAS TerraMaster roda tudo num **único Docker Compose** (`/Volume3/ssd/docker
 | Tipo | Usado em | Como funciona |
 |---|---|---|
 | **OTP por e-mail** | Todas as interfaces administrativas abertas no navegador | Código enviado ao(s) e-mail(s) autorizado(s) na policy; sessão válida por 30 dias |
+| **OTP por e-mail, Application própria** | MeTube | Policy separada com o seu e-mail **e o de quem mais for usar** (ex.: um amigo). Separada de propósito: colocar o e-mail de outra pessoa na policy das Applications compartilhadas daria acesso a todos os hostnames delas |
 | **Sem Access** | Octo-fiesta | Só HTTPS do túnel + autenticação Subsonic. Mesmo motivo do Navidrome: apps clientes não passam pelo OTP |
 | **Sem Access** | Navidrome | Só HTTPS do túnel + usuário e senha do Navidrome. Um Service Token chegou a ser testado (policy *Service Auth*, cabeçalhos `CF-Access-Client-Id` e `CF-Access-Client-Secret`), mas algum app cliente (Symfonium ou Feishin) não conseguiu enviar os cabeçalhos |
 
@@ -157,6 +159,7 @@ No plano gratuito, cada Application protege até 5 hostnames. Por isso existem v
 | `digarr.example.com` | `http://digarr:3000` | Access OTP |
 | `koito.example.com` | `http://koito:4110` | Access OTP |
 | `audiomuse.example.com` | `http://audiomuse:8000` | Access OTP |
+| `metube.example.com` | `http://metube:8081` | Access OTP (Application própria, com o e-mail do amigo) |
 
 ### 4.4 Portas no host (rede local)
 
@@ -175,6 +178,7 @@ No plano gratuito, cada Application protege até 5 hostnames. Por isso existem v
 | 7878 | radarr | 7878 | |
 | 8000 | audiomuse | 8000 | |
 | 8080 | qbittorrent | 8080 | Publicada pelo gluetun |
+| 8082 | metube | 8081 | 8081 no host fica reservada ao Stirling |
 | 8384 | syncthing | 8384 | Web UI |
 | 8990 | sonarr | 8989 | 8989 é usada pelo TOS 7 |
 | 9078 | multi-scrobbler | 9078 | |
@@ -208,6 +212,7 @@ Portas reservadas para serviços inativos ou planejados: 8081 (Stirling), 8180 (
 | audiomuse-redis | Fila do AudioMuse | `redis:7-alpine` |
 | koito | Estatísticas de escuta | `gabehf/koito` |
 | multi-scrobbler | Hub de scrobbles | `foxxmd/multi-scrobbler` |
+| metube | Downloads avulsos de vídeo/áudio (yt-dlp) | `ghcr.io/alexta69/metube` |
 | syncthing | Sincronização de arquivos | `lscr.io/linuxserver/syncthing` |
 | cloudflared | Cloudflare Tunnel | `cloudflare/cloudflared` |
 
@@ -309,6 +314,17 @@ Referências: [Servarr Wiki](https://wiki.servarr.com/), [TRaSH Guides](https://
 
 Instalado pelo sistema de apps do TOS 7. Não é afetado por `docker compose up/down`. O Agregarr e o Seerr conversam com ele.
 
+### 5.7 MeTube
+
+Interface web do yt-dlp, desde 12/12/2026, para baixar vídeo ou só áudio de um link (YouTube e centenas de outros sites). Uso pessoal e de um amigo músico, que baixa pelo navegador.
+- Publicado em `https://metube.example.com`, rota `http://metube:8081`. Rede local: porta 8082.
+- **Não tem login.** Quem abre a página vê a fila de todo mundo, baixa e apaga. Por isso fica atrás do Access OTP numa **Application própria** (seção 4.2), com policy só com os e-mails de quem usa. Nunca colocar o e-mail do amigo nas policies compartilhadas.
+- Como baixar: colar o link, escolher **Audio** e o formato (MP3, M4A, Opus, FLAC...) e clicar em **Add**. Quando termina, o nome do arquivo na lista **Completed** vira link e o arquivo baixa direto no computador de quem está usando.
+- Arquivos em `appdata/metube/downloads`; fila e histórico em `appdata/metube/state`. Apagar o item na lista também apaga o arquivo (`DELETE_FILE_ON_TRASHCAN=true`). Os downloads ficam fora do backup.
+- `DEFAULT_OPTION_PLAYLIST_ITEM_LIMIT=1`: link de playlist baixa só o primeiro item, a não ser que se mude o limite na tela.
+- Se o YouTube começar a recusar ("confirm you're not a bot"), atualize a imagem (o yt-dlp vem nela) ou envie cookies pela interface.
+- **Não ligar `ALLOW_YTDL_OPTIONS_OVERRIDES`**: com a página aberta para outra pessoa, isso permitiria rodar comandos no container.
+
 ---
 
 ## 6. Fluxos
@@ -376,7 +392,7 @@ Sempre a partir de `/Volume3/ssd`. O NAS tem o plugin novo (`docker compose`); o
 1. Backup: `cp docker-compose.yml docker-compose.yml.bak-$(date +%F)`.
 2. Copie o novo `docker-compose.yml` por cima.
 3. `docker compose config --quiet` (não pode dar aviso de variável vazia).
-4. `docker compose up -d`. Devem subir 19 containers. Se aparecer container "órfão" de algo desativado, use `--remove-orphans`.
+4. `docker compose up -d`. Devem subir 20 containers. Se aparecer container "órfão" de algo desativado, use `--remove-orphans`.
 
 
 ---
@@ -499,3 +515,4 @@ docker exec yacreaderlibrary-server YACReaderLibraryServer remove-library <nome>
 | 05/12/2026 | Scrobbles centralizados no multi-scrobbler (Spotify + Navidrome → Koito, ListenBrainz, Last.fm) |
 | 05/12/2026 | Compose consolidado (ativos/inativos), env.example e esta documentação |
 | 09/12/2026 | Jellyseerr (descontinuado) trocado pelo Seerr (`ghcr.io/seerr-team/seerr`): serviço, container e pasta de config renomeados para `seerr`, `init: true`, config com dono 1000:1000, rota do túnel trocada para `http://seerr:5055` |
+| 12/12/2026 | MeTube adicionado (`ghcr.io/alexta69/metube`, porta 8082, dados em `appdata/metube`), publicado em `metube.example.com` atrás de uma Application do Access própria, para downloads avulsos de áudio |
