@@ -454,6 +454,41 @@ services:
 
 
   # =====================================================
+  # DOWNLOADS AVULSOS (MeTube, desde 12/12/2026)
+  # Interface web do yt-dlp: cola o link (YouTube e centenas de outros sites),
+  # escolhe vídeo ou só áudio, e o arquivo vai para appdata/metube/downloads.
+  # Na lista "Completed" cada item tem link para baixar o arquivo direto no
+  # computador de quem está usando: dá para compartilhar pelo túnel.
+  # SEM LOGIN PRÓPRIO: quem abre a página vê, baixa e apaga tudo. No túnel,
+  # só atrás do Cloudflare Access, numa Application própria (STACK.md 4.2).
+  # Não ligar ALLOW_YTDL_OPTIONS_OVERRIDES: permitiria rodar comandos no container.
+  # Backup: appdata/metube/downloads fica FORA do Kopia (--add-ignore).
+  # =====================================================
+
+
+  metube:
+    image: ghcr.io/alexta69/metube:latest
+    container_name: metube
+    ports:
+      - "8082:8081" # 8081 no host fica reservada ao Stirling (inativo)
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - TZ=${TZ}
+      # Fila, histórico e cookies separados dos arquivos baixados.
+      - STATE_DIR=/state
+      # Link de playlist ou canal baixa só o 1º item, a não ser que mude na tela.
+      - DEFAULT_OPTION_PLAYLIST_ITEM_LIMIT=1
+      # Apagar um item da lista "Completed" também apaga o arquivo do disco.
+      - DELETE_FILE_ON_TRASHCAN=true
+      - MAX_CONCURRENT_DOWNLOADS=2
+    volumes:
+      - /Volume3/ssd/appdata/metube/state:/state
+      - /Volume3/ssd/appdata/metube/downloads:/downloads
+    restart: unless-stopped
+
+
+  # =====================================================
   # SINCRONIZAÇÃO
   # =====================================================
 

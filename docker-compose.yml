@@ -454,6 +454,42 @@ services:
 
 
   # =====================================================
+  # ONE-OFF DOWNLOADS (MeTube, since Dec 12, 2026)
+  # Web UI for yt-dlp: paste a link (YouTube and hundreds of other sites),
+  # pick video or audio only, and the file lands in appdata/metube/downloads.
+  # Each item in the "Completed" list links to the file, which downloads straight
+  # to the computer of whoever is using it: it can be shared through the tunnel.
+  # NO LOGIN OF ITS OWN: anyone who opens the page can see, download and delete
+  # everything. Through the tunnel, only behind Cloudflare Access, in its own
+  # Application (STACK.md 4.2).
+  # Don't enable ALLOW_YTDL_OPTIONS_OVERRIDES: it allows running commands in the container.
+  # Backup: keep appdata/metube/downloads OUT of the backup.
+  # =====================================================
+
+
+  metube:
+    image: ghcr.io/alexta69/metube:latest
+    container_name: metube
+    ports:
+      - "8082:8081" # host port 8081 stays reserved for Stirling (inactive)
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - TZ=${TZ}
+      # Queue, history and cookies kept apart from the downloaded files.
+      - STATE_DIR=/state
+      # A playlist or channel link downloads only the 1st item unless changed in the UI.
+      - DEFAULT_OPTION_PLAYLIST_ITEM_LIMIT=1
+      # Removing an item from the "Completed" list also deletes the file from disk.
+      - DELETE_FILE_ON_TRASHCAN=true
+      - MAX_CONCURRENT_DOWNLOADS=2
+    volumes:
+      - /Volume3/ssd/appdata/metube/state:/state
+      - /Volume3/ssd/appdata/metube/downloads:/downloads
+    restart: unless-stopped
+
+
+  # =====================================================
   # SYNC
   # =====================================================
 
