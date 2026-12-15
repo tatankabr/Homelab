@@ -13,7 +13,6 @@
 #   /Volume3/ssd/appdata/multi-scrobbler/config.json -> reads secrets via [[MS_*]]
 #
 # Outside this file:
-#   - Plex: installed natively on TOS (not affected by compose)
 #   - AudioMuse worker: runs on a Windows laptop (its own compose file)
 #
 # Data:
@@ -201,6 +200,40 @@ services:
       - TZ=${TZ}
     volumes:
       - /Volume3/ssd/appdata/agregarr:/app/config
+    restart: unless-stopped
+
+
+  # =====================================================
+  # PLEX (moved from the native TOS app on Dec 11, 2026)
+  # network_mode: host -> still at NAS_IP:32400, so Agregarr, Seerr and
+  # clients need no changes. No Cloudflare Tunnel route: remote access is
+  # Plex's own Remote Access.
+  # Media mounted at the SAME path as on the host: libraries migrated from
+  # the native app stay valid, no rescan.
+  # Hardware transcoding (Quick Sync): needs Plex Pass, /dev/dri and the
+  # group owning /dev/dri/renderD128 (RENDER_GID in .env; ls -ln /dev/dri).
+  # =====================================================
+
+
+  plex:
+    image: lscr.io/linuxserver/plex:latest
+    container_name: plex
+    network_mode: host
+    devices:
+      - /dev/dri:/dev/dri
+    group_add:
+      - "${RENDER_GID}" # GID of /dev/dri/renderD128
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - TZ=${TZ}
+      - VERSION=docker # Plex version comes from the image; updates with pull
+    volumes:
+      - /Volume3/ssd/appdata/plex:/config
+      # Transcode temp files outside appdata (kept out of backups)
+      - /Volume3/ssd/plex-transcode:/transcode
+      - /Volume2/data:/Volume2/data
+      - /Volume1/Media:/Volume1/Media
     restart: unless-stopped
 
 
@@ -512,6 +545,53 @@ services:
       - "22000:22000/tcp" # sync traffic
       - "22000:22000/udp"
       - "21027:21027/udp" # LAN discovery
+    restart: unless-stopped
+
+
+  # =====================================================
+  # BACKUP (Kopia, since Dec 11, 2026)
+  # Main repository on the HDD (/Volume2/data/backup/kopia), encrypted.
+  # The daily snapshot is triggered by a script in the host's cron, which
+  # first dumps Postgres and the SQLite databases into appdata/_backup and
+  # then replicates the repository to a cloud drive and to a computer on the
+  # LAN (rclone, bundled in the image).
+  # Runs as root on purpose: it has to read folders owned by other users
+  # (seerr 1000, koito root, postgres 70). Sources are read-only.
+  # Web UI on the local network only (no tunnel route).
+  # =====================================================
+
+
+  kopia:
+    image: kopia/kopia:latest
+    container_name: kopia
+    hostname: nas # snapshots show up as root@nas
+    ports:
+      - "51515:51515" # web UI (local network)
+    command:
+      - server
+      - start
+      - --disable-csrf-token-checks
+      - --insecure
+      - --address=0.0.0.0:51515
+      - --server-username=${KOPIA_SERVER_USER}
+      - --server-password=${KOPIA_SERVER_PASSWORD}
+    environment:
+      - TZ=${TZ}
+      # Repository password: without it the backup is unreadable. Keep it off the NAS.
+      - KOPIA_PASSWORD=${KOPIA_PASSWORD}
+    volumes:
+      # Kopia's own state (rclone.conf lives in appdata/kopia/rclone)
+      - /Volume3/ssd/appdata/kopia/config:/app/config
+      - /Volume3/ssd/appdata/kopia/cache:/app/cache
+      - /Volume3/ssd/appdata/kopia/logs:/app/logs
+      - /Volume3/ssd/appdata/kopia/rclone:/app/rclone
+      # Repository (HDD, a different disk from the SSD source)
+      - /Volume2/data/backup/kopia:/repository
+      # Sources, read-only
+      - /Volume3/ssd/appdata:/data/appdata:ro
+      - /Volume3/ssd/obsidian:/data/obsidian:ro
+      # Restore target from the UI (Restore -> /restore/...)
+      - /Volume3/ssd/kopia-restore:/restore
     restart: unless-stopped
 
 

@@ -51,11 +51,12 @@ Um NAS TerraMaster roda tudo num **único Docker Compose** (`/Volume3/ssd/docker
  │                audiomuse (+ postgres + redis)                       │
  │ Scrobbles      multi-scrobbler · koito                              │
  │ Utilitários    metube (yt-dlp, downloads avulsos)                   │
+ │ Mídia          plex (network_mode: host, Quick Sync via /dev/dri)    │
  │ Sync           syncthing                                            │
+ │ Backup         kopia (repositório no HDD → nuvem + computador)      │
  └─────────────────────────────────────────────────────────────────────┘
 
- Fora do compose:  Plex (app nativo do TOS)
-                   Worker do AudioMuse (notebook Windows, rede local)
+ Fora do compose:  Worker do AudioMuse (notebook Windows, rede local)
 ```
 
 **Princípios adotados**
@@ -183,6 +184,8 @@ No plano gratuito, cada Application protege até 5 hostnames. Por isso existem v
 | 8990 | sonarr | 8989 | 8989 é usada pelo TOS 7 |
 | 9078 | multi-scrobbler | 9078 | |
 | 9696 | prowlarr | 9696 | |
+| 51515 | kopia | 51515 | Interface web; só rede local, sem rota no túnel |
+| 32400 (+ portas de descoberta do Plex) | plex | iguais | `network_mode: host`, sem mapeamento |
 | 22000 tcp/udp, 21027 udp | syncthing | iguais | Sync e descoberta |
 
 Portas reservadas para serviços inativos ou planejados: 8081 (Stirling), 8180 (YACReader), 8282 (Tautulli), 42000 (Rewind).
@@ -213,6 +216,8 @@ Portas reservadas para serviços inativos ou planejados: 8081 (Stirling), 8180 (
 | koito | Estatísticas de escuta | `gabehf/koito` |
 | multi-scrobbler | Hub de scrobbles | `foxxmd/multi-scrobbler` |
 | metube | Downloads avulsos de vídeo/áudio (yt-dlp) | `ghcr.io/alexta69/metube` |
+| plex | Servidor de mídia (filmes e séries), transcode por hardware | `lscr.io/linuxserver/plex` |
+| kopia | Backup criptografado e versionado do appdata e do Obsidian | `kopia/kopia` |
 | syncthing | Sincronização de arquivos | `lscr.io/linuxserver/syncthing` |
 | cloudflared | Cloudflare Tunnel | `cloudflare/cloudflared` |
 
@@ -310,20 +315,17 @@ Referências: [Servarr Wiki](https://wiki.servarr.com/), [TRaSH Guides](https://
 **cloudflared**
 - Ver seção 4.
 
-### 5.6 Plex (fora do Docker)
+**Kopia**
+- Backup diário do appdata e do Obsidian. Detalhes na seção 9.1.
 
-Instalado pelo sistema de apps do TOS 7. Não é afetado por `docker compose up/down`. O Agregarr e o Seerr conversam com ele.
+### 5.6 Plex
 
-### 5.7 MeTube
-
-Interface web do yt-dlp, desde 12/12/2026, para baixar vídeo ou só áudio de um link (YouTube e centenas de outros sites). Uso pessoal e de um amigo músico, que baixa pelo navegador.
-- Publicado em `https://metube.example.com`, rota `http://metube:8081`. Rede local: porta 8082.
-- **Não tem login.** Quem abre a página vê a fila de todo mundo, baixa e apaga. Por isso fica atrás do Access OTP numa **Application própria** (seção 4.2), com policy só com os e-mails de quem usa. Nunca colocar o e-mail do amigo nas policies compartilhadas.
-- Como baixar: colar o link, escolher **Audio** e o formato (MP3, M4A, Opus, FLAC...) e clicar em **Add**. Quando termina, o nome do arquivo na lista **Completed** vira link e o arquivo baixa direto no computador de quem está usando.
-- Arquivos em `appdata/metube/downloads`; fila e histórico em `appdata/metube/state`. Apagar o item na lista também apaga o arquivo (`DELETE_FILE_ON_TRASHCAN=true`). Os downloads ficam fora do backup.
-- `DEFAULT_OPTION_PLAYLIST_ITEM_LIMIT=1`: link de playlist baixa só o primeiro item, a não ser que se mude o limite na tela.
-- Se o YouTube começar a recusar ("confirm you're not a bot"), atualize a imagem (o yt-dlp vem nela) ou envie cookies pela interface.
-- **Não ligar `ALLOW_YTDL_OPTIONS_OVERRIDES`**: com a página aberta para outra pessoa, isso permitiria rodar comandos no container.
+Container `plex` desde 11/12/2026 (antes era o app nativo do TOS, que depois de uma atualização do sistema parou de voltar sozinho após quedas).
+- `network_mode: host`: continua em `NAS_IP:32400`. Agregarr e Seerr usam esse endereço; acesso externo pelo Remote Access do próprio Plex (sem rota no túnel).
+- Mídia montada com o mesmo caminho do host (`/Volume2/data`, `/Volume1/Media`), para as bibliotecas migradas do app nativo continuarem válidas.
+- Config em `appdata/plex` (`Library/Application Support/Plex Media Server`); temporários de transcode e de downloads em `/Volume3/ssd/plex-transcode` (`/transcode` no container), fora do backup.
+- Transcode por hardware (Quick Sync, requer Plex Pass): `devices: /dev/dri` + `group_add` com `RENDER_GID` (GID de `/dev/dri/renderD128`, no `.env`). A imagem da linuxserver também ajusta os grupos sozinha. Conferir no Painel se a sessão mostra "(hw)".
+- Migração do app nativo: parar o app, copiar a pasta `Plex Media Server` (com o `Preferences.xml`, que mantém a identidade do servidor, sem `PLEX_CLAIM`) para `appdata/plex/Library/Application Support/`, apagar `Codecs` e `Cache`, `chown` para PUID:PGID e subir o container. Desligar "Esvaziar lixeira automaticamente" antes, por segurança.
 
 ---
 
@@ -392,7 +394,7 @@ Sempre a partir de `/Volume3/ssd`. O NAS tem o plugin novo (`docker compose`); o
 1. Backup: `cp docker-compose.yml docker-compose.yml.bak-$(date +%F)`.
 2. Copie o novo `docker-compose.yml` por cima.
 3. `docker compose config --quiet` (não pode dar aviso de variável vazia).
-4. `docker compose up -d`. Devem subir 20 containers. Se aparecer container "órfão" de algo desativado, use `--remove-orphans`.
+4. `docker compose up -d`. Devem subir 22 containers. Se aparecer container "órfão" de algo desativado, use `--remove-orphans`.
 
 
 ---
@@ -422,30 +424,40 @@ Verifique o lockfile antes de investigar rede, VPN ou portas.
 
 **Seerr reiniciando em loop ou com `EACCES`/permission denied em `/app/config`**: a pasta não pertence ao UID 1000. Corrija com `docker run --rm -v /Volume3/ssd/appdata/seerr:/data alpine chown -R 1000:1000 /data` e suba de novo.
 
+**Plex sem "(hw)" no Painel ao transcodificar**: `docker exec plex ls -l /dev/dri` deve listar `renderD128`; o `RENDER_GID` do `.env` precisa ser o GID dele (`ls -ln /dev/dri`). Se o dispositivo estiver `crw-------` (só root), o grupo não basta: é preciso liberar a permissão no host.
+
 **NAS lento ou travando**: confira se o `audiomuse-worker` não foi reativado no NAS por engano (`docker ps`).
 
 ---
 
 ## 9. Backup, recuperação e plano B
 
-### 9.1 O que copiar
+### 9.1 Backup automático (Kopia)
 
-- `/Volume3/ssd/docker-compose.yml`
-- `/Volume3/ssd/.env`
-- `/Volume3/ssd/appdata/` inteiro (inclui `digarr.env`, `config.json` do MS, `config.js` do cross-seed e os bancos)
-- A `DIGARR_ENCRYPTION_KEY`, guardada **separada** dos backups comuns
-- Os valores do `.env` no gerenciador de senhas
+| O quê | Como |
+|---|---|
+| Origem | `/Volume3/ssd/appdata` e `/Volume3/ssd/obsidian`, montados só leitura no container `kopia` |
+| Fora do backup | `navidrome/cache`; `Cache`, `Logs`, `Codecs` e `Crash Reports` do Plex; `audiomuse/postgres`, `redis` e `temp`; `kopia/cache` e `logs`; `syncthing/index-*`; `metube/downloads`; qualquer `logs/` e `*.log`. O transcode do Plex já fica fora do appdata |
+| Bancos | Antes de cada snapshot, o script grava em `appdata/_backup/`: `pg_dump` do AudioMuse (`postgres/audiomusedb.dump`) e cópia consistente (`sqlite3 .backup`) de todos os SQLite do appdata, exceto Plex (tem backup próprio) e Syncthing |
+| Segredos | O script copia `docker-compose*.yml`, `.env` (como `stack/env`) e os scripts para `appdata/_backup/stack/`. O `digarr.env` já está no appdata. Tudo fica criptografado no repositório |
+| Repositório principal | `/Volume2/data/backup/kopia` (HDD, disco diferente da origem), criptografado e deduplicado |
+| Réplicas | `rclone sync` do repositório para uma nuvem (OneDrive) e para um computador da rede (compartilhamento SMB). `rclone.conf` em `appdata/kopia/rclone` |
+| Agenda | Arquivo em `/etc/cron.d/` (no TOS 7, `crontab -e` some no reboot). Backup completo de madrugada e uma segunda execução só de réplica à noite, quando o computador costuma estar ligado. O binário `docker` do TOS fica fora do PATH do cron: o script precisa incluí-lo |
+| Retenção | 10 últimos, 14 diários, 8 semanais, 12 mensais, 2 anuais (política global) |
+| Interface | `http://NAS_IP:51515` (usuário e senha `KOPIA_SERVER_*` do `.env`) |
 
-Para backup consistente de Postgres (AudioMuse) e SQLite (Koito, Navidrome), pare os containers antes de copiar ou use `pg_dump` no Postgres.
+**Senha do repositório (`KOPIA_PASSWORD`)**: sem ela nenhuma cópia pode ser lida. Guarde no gerenciador de senhas, fora do NAS. A `DIGARR_ENCRYPTION_KEY` também fica guardada separada.
+
+**Restaurar**: pela interface (Snapshots > Restore para `/restore`, que é `/Volume3/ssd/kopia-restore`) ou, com o NAS perdido, pelo KopiaUI em outro computador conectando na réplica. Postgres: `pg_restore --clean`. SQLite: parar o container, copiar por cima, apagar `-wal`/`-shm`.
 
 ### 9.2 Reconstruir do zero ou migrar de hardware
 
-1. Instale Docker no novo host e restaure `/Volume3/ssd` (compose, `.env`, appdata) e os caminhos de mídia.
+1. Instale Docker no novo host e restaure `/Volume3/ssd` (compose, `.env`, appdata) e os caminhos de mídia. Se vier do Kopia, compose e `.env` estão em `appdata/_backup/stack/`, e o AudioMuse volta com `pg_restore` do `_backup/postgres/audiomusedb.dump` (a pasta `audiomuse/postgres` não entra no backup).
 2. Garanta que o UID/GID do `PUID`/`PGID` exista e seja dono das pastas (`chown -R <PUID>:<PGID>` onde preciso). Exceção: `appdata/seerr` fica com `1000:1000`.
 3. `docker compose up -d`.
 4. O túnel volta sozinho: mesmo `TUNNEL_TOKEN` e mesmos nomes de container, sem mexer nas rotas.
 5. Ajuste o worker do AudioMuse no notebook para o IP novo do NAS.
-6. Reinstale o Plex pelo sistema do novo host.
+6. Plex: sobe junto. Confira `RENDER_GID` no `.env` (o GID do render muda de host para host) e os caminhos de mídia.
 
 ### 9.3 NAS fora do ar: scrobbles
 
@@ -516,3 +528,5 @@ docker exec yacreaderlibrary-server YACReaderLibraryServer remove-library <nome>
 | 05/12/2026 | Compose consolidado (ativos/inativos), env.example e esta documentação |
 | 09/12/2026 | Jellyseerr (descontinuado) trocado pelo Seerr (`ghcr.io/seerr-team/seerr`): serviço, container e pasta de config renomeados para `seerr`, `init: true`, config com dono 1000:1000, rota do túnel trocada para `http://seerr:5055` |
 | 12/12/2026 | MeTube adicionado (`ghcr.io/alexta69/metube`, porta 8082, dados em `appdata/metube`), publicado em `metube.example.com` atrás de uma Application do Access própria, para downloads avulsos de áudio |
+| 11/12/2026 | Plex migrado do app nativo do TOS para o container `plex` (`lscr.io/linuxserver/plex`, host network, `/dev/dri` + `group_add`), porque o app nativo deixou de voltar sozinho após quedas |
+| 11/12/2026 | Kopia adicionado ao stack (porta 51515): snapshot diário de appdata e Obsidian com dump do Postgres e dos SQLite, repositório no HDD, réplicas para nuvem e computador da rede |

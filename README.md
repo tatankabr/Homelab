@@ -17,13 +17,14 @@ My home server setup: media (movies, TV, music), music discovery, listening stat
 | Area | Services |
 |---|---|
 | Downloads | Gluetun (ProtonVPN with port forwarding), qBittorrent, cross-seed |
+| Media server | Plex (hardware transcoding via Quick Sync) |
 | Media automation | Prowlarr, Sonarr, Radarr, Bazarr, Seerr, Agregarr (Trakt lists → Radarr/Sonarr) |
 | Music | Navidrome, Octo-fiesta (Subsonic proxy with downloads), Digarr, AudioMuse-AI (+ Postgres and Redis) |
 | Scrobbles | multi-scrobbler (hub) and Koito (stats and yearly recap) |
 | Utilities | MeTube (yt-dlp web UI for one-off video and audio downloads) |
 | Sync | Syncthing |
+| Backup | Kopia (encrypted, with rclone replicas) |
 | External access | cloudflared |
-| Outside Docker | Plex, installed as a native TOS app |
 
 ## Files
 
