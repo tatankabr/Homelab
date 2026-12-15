@@ -17,13 +17,14 @@ Setup do meu servidor doméstico: mídia (filmes, séries, música), descoberta 
 | Área | Serviços |
 |---|---|
 | Downloads | Gluetun (ProtonVPN com port forwarding), qBittorrent, cross-seed |
+| Servidor de mídia | Plex (com transcodificação por hardware via Quick Sync) |
 | Automação de mídia | Prowlarr, Sonarr, Radarr, Bazarr, Seerr, Agregarr |
 | Música | Navidrome, Octo-fiesta (proxy Subsonic com downloads), Digarr, AudioMuse-AI (+ Postgres e Redis) |
 | Scrobbles | multi-scrobbler (hub) e Koito (estatísticas e retrospectiva) |
 | Utilitários | MeTube (interface web do yt-dlp para downloads avulsos de vídeo e áudio) |
 | Sincronização | Syncthing |
+| Backup | Kopia (criptografado, com réplicas via rclone) |
 | Acesso externo | cloudflared |
-| Fora do Docker | Plex, instalado como app nativo do TOS |
 
 ## Arquivos
 
