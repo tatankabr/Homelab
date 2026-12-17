@@ -361,6 +361,36 @@ services:
         max-file: "3"
     restart: unless-stopped
 
+  # Rewind: retrospectiva estilo "Wrapped" das escutas do Navidrome.
+  # Lê o navidrome.db em somente leitura; não vê o que foi ouvido em outros players.
+  # Capas e música de fundo passam pelo próprio Rewind (proxy para NAVIDROME_URL),
+  # por isso a URL interna funciona também pelo túnel.
+  # Sem NAVIDROME_USER/NAVIDROME_API_KEY = modo multiusuário (login do Navidrome).
+  rewind:
+    image: bernardogiordano/rewind:latest
+    container_name: rewind
+    # Sem user PUID/PGID: a imagem traz /app/dist/web com permissão 700 do root,
+    # e com outro UID o servidor não acha a interface ("Cannot GET /").
+    # Compensado com sistema de arquivos só leitura e no-new-privileges.
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      - navidrome
+    ports:
+      - "42000:4000"
+    environment:
+      PORT: "4000"
+      TZ: ${TZ}
+      NAVIDROME_URL: http://navidrome:4533
+      DB_PATH: /data/navidrome.db
+      SESSION_SECRET: ${REWIND_SESSION_SECRET}
+    volumes:
+      - /Volume3/ssd/appdata/navidrome:/data:ro
+    restart: unless-stopped
+
 
   # =====================================================
   # AUDIOMUSE-AI (análise sônica para o Navidrome)

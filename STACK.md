@@ -47,7 +47,7 @@ A TerraMaster NAS runs everything from a **single Docker Compose file** (`/Volum
  │                                      └─ cross-seed                   │
  │ Automation     prowlarr · sonarr · radarr · bazarr · seerr ·         │
  │                agregarr                                             │
- │ Music          navidrome · octo-fiesta · digarr ·                   │
+ │ Music          navidrome · octo-fiesta · digarr · rewind ·          │
  │                audiomuse (+ postgres + redis)                       │
  │ Scrobbles      multi-scrobbler · koito                              │
  │ Utilities      metube (yt-dlp, one-off downloads)                   │
@@ -161,6 +161,7 @@ On the free plan, each Application protects up to 5 hostnames. That's why there 
 | `koito.example.com` | `http://koito:4110` | Access OTP |
 | `audiomuse.example.com` | `http://audiomuse:8000` | Access OTP |
 | `metube.example.com` | `http://metube:8081` | Access OTP (its own Application, including a friend's email) |
+| `rewind.example.com` | `http://rewind:4000` | Access OTP + Navidrome login |
 
 ### 4.4 Host ports (local network)
 
@@ -184,11 +185,12 @@ On the free plan, each Application protects up to 5 hostnames. That's why there 
 | 8990 | sonarr | 8989 | 8989 is used by TOS 7 |
 | 9078 | multi-scrobbler | 9078 | |
 | 9696 | prowlarr | 9696 | |
+| 42000 | rewind | 4000 | Runs as root (see 5.3) |
 | 51515 | kopia | 51515 | Web UI; local network only, no tunnel route |
 | 32400 (+ Plex discovery ports) | plex | same | `network_mode: host`, no mapping |
 | 22000 tcp/udp, 21027 udp | syncthing | same | Sync and discovery |
 
-Ports reserved for inactive or planned services: 8081 (Stirling), 8180 (YACReader), 8282 (Tautulli), 42000 (Rewind).
+Ports reserved for inactive or planned services: 8081 (Stirling), 8180 (YACReader), 8282 (Tautulli).
 
 ---
 
@@ -210,6 +212,7 @@ Ports reserved for inactive or planned services: 8081 (Stirling), 8180 (YACReade
 | navidrome | Music server (Subsonic) | `deluan/navidrome` |
 | octo-fiesta | Subsonic proxy with Qobuz downloads | `ghcr.io/v1ck3s/octo-fiesta` |
 | digarr | Music discovery (Last.fm) | `docker.io/iuliandita/digarr` |
+| rewind | Wrapped-style recap of Navidrome listens | `bernardogiordano/rewind` |
 | audiomuse | Sonic analysis (web UI) | `ghcr.io/neptunehub/audiomuse-ai` |
 | audiomuse-postgres | AudioMuse database | `postgres:15-alpine` |
 | audiomuse-redis | AudioMuse queue | `redis:7-alpine` |
@@ -281,6 +284,15 @@ References: [Servarr Wiki](https://wiki.servarr.com/), [TRaSH Guides](https://tr
 - Hardened container: `read_only`, `cap_drop: ALL`, `no-new-privileges`, limited to 768 MB and 2 CPUs.
 - `digarr.env`: `DIGARR_ENCRYPTION_KEY` (generate with `openssl rand -hex 32`; **without it, encrypted data is lost**), `DIGARR_INITIAL_USERNAME`, `DIGARR_INITIAL_PASSWORD`, `LASTFM_USERNAME`, `LASTFM_API_KEY`, `ALLOWED_ORIGIN`, `DIGARR_ALLOW_INSECURE_COOKIES`.
 - Published at `https://digarr.example.com`. With the tunnel, `digarr.env` must have `ALLOWED_ORIGIN=https://digarr.example.com` and `DIGARR_ALLOW_INSECURE_COOKIES=false`, no duplicate lines and no trailing slash. The origin must match exactly the URL opened in the browser: with it on https, logging in via the local IP (`:3001`) stops working.
+
+**Rewind**
+- "Spotify Wrapped"-style recap (per year or all time): top songs, artists, albums and genres, listening clock, streaks, song of the month. Each card exports as an image and each slide plays a song from the library.
+- Reads `navidrome.db` directly, mounted **read-only** (`appdata/navidrome:/data:ro`). It only sees what was played in Navidrome (native scrobbling, Navidrome ≥ 0.59); Spotify listens are left out. For the full picture, use Koito's recap.
+- Cover art and audio go through Rewind itself, which forwards to `NAVIDROME_URL=http://navidrome:4533` (internal network). No database of its own: nothing to add to the backup.
+- Multi-user mode (no `NAVIDROME_USER`/`NAVIDROME_API_KEY`): log in with the Navidrome username and password. The session lives in a cookie encrypted with `REWIND_SESSION_SECRET`; changing it logs everyone out.
+- **Runs as root** (exception to PUID/PGID): the image ships `/app/dist/web` as root-owned mode 700 and, with another user, answers "Cannot GET /". Offset with `read_only: true` and `no-new-privileges`.
+- Published at `https://rewind.example.com` behind Access OTP. LAN: port 42000.
+- If it shows up empty or broken after a Navidrome update (v0.64 changed internal IDs), log out and back in.
 
 **AudioMuse-AI**
 - Acoustic analysis of the library: Similar Songs, Instant Mix, radio, Music Map, Song Paths, semantic search.
@@ -488,7 +500,6 @@ Full blocks in [docker-compose.inactive.yml](docker-compose.inactive.yml). Data 
 | Stirling-PDF | 8081 | Not in use | Copy the block + `STIRLING_*` in `.env` |
 | AudioMuse worker (on the NAS) | — | NAS instability; the worker runs on the laptop | Copy the block (only if the laptop goes away) |
 | Octo-fiesta with Deezer | — | Qobuz handles multi-artist metadata better | Swap the `Qobuz__*` lines for `Deezer__*` |
-| Rewind | 42000 | Only sketched, not deployed | TBD |
 
 **YACReader commands** (with the service running):
 
@@ -526,6 +537,7 @@ docker exec yacreaderlibrary-server YACReaderLibraryServer remove-library <name>
 | Dec 5, 2026 | Compose split into active/inactive, env.example and this documentation |
 | Dec 8, 2026 | Documented the Trakt → Agregarr → Radarr/Sonarr flow (missing list items) |
 | Dec 9, 2026 | Jellyseerr (deprecated) replaced by Seerr (`ghcr.io/seerr-team/seerr`): service, container and config folder renamed to `seerr`, `init: true`, config owned by 1000:1000, tunnel route changed to `http://seerr:5055` |
+| Dec 16, 2026 | Rewind added (`bernardogiordano/rewind`, port 42000), reads `navidrome.db` read-only; published at `rewind.example.com` behind Access OTP |
 | Dec 12, 2026 | MeTube added (`ghcr.io/alexta69/metube`, port 8082, data in `appdata/metube`), published at `metube.example.com` behind its own Access Application, for one-off audio downloads |
 | Dec 11, 2026 | Plex moved from the native TOS app to the `plex` container (`lscr.io/linuxserver/plex`, host network, `/dev/dri` + `group_add`), because the native app stopped coming back on its own after outages |
 | Dec 11, 2026 | Kopia added to the stack (port 51515): daily snapshot of appdata and Obsidian with Postgres and SQLite dumps, repository on the HDD, replicas to cloud and a LAN computer |
