@@ -134,8 +134,3 @@ services:
 #      - KOITO_LBZ_RELAY_TOKEN=${LISTENBRAINZ_TOKEN}
 #   navidrome block:
 #      ND_LISTENBRAINZ_BASEURL: http://koito:4110/apis/listenbrainz/1/
-#
-# --- Rewind (bernardogiordano/rewind) · SKETCH, not deployed ---
-# Yearly recap that reads navidrome.db read-only (only sees Navidrome listens).
-# Reserved host port: 42000 (8000 is taken by AudioMuse).
-# Block to be written when deployed.

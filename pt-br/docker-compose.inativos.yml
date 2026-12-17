@@ -134,8 +134,3 @@ services:
 #      - KOITO_LBZ_RELAY_TOKEN=${LISTENBRAINZ_TOKEN}
 #   bloco navidrome:
 #      ND_LISTENBRAINZ_BASEURL: http://koito:4110/apis/listenbrainz/1/
-#
-# --- Rewind (bernardogiordano/rewind) · ESBOÇO, não implantado ---
-# Retrospectiva anual que lê o navidrome.db em somente leitura (só vê escutas do Navidrome).
-# Porta reservada no host: 42000 (8000 já é do AudioMuse).
-# Bloco a definir quando for implantado.
