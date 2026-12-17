@@ -36,6 +36,7 @@ My home server setup: media (movies, TV, music), music discovery, listening stat
 | [env.example](env.example) | `.env` template (variable names only) |
 | [digarr.env.example](digarr.env.example) | Template for Digarr's `env_file` |
 | [koito/](koito/) | Koito + multi-scrobbler guide, multi-scrobbler configs and a script to fix ListenBrainz exports |
+| [scripts/watch-gluetun.sh](scripts/watch-gluetun.sh) | Brings qBittorrent and cross-seed back when Gluetun restarts (cron every 30 min, see STACK.md 5.1) |
 
 ## Key decisions
 

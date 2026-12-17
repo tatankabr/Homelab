@@ -72,6 +72,13 @@ services:
     image: lscr.io/linuxserver/qbittorrent:latest
     container_name: qbittorrent
     network_mode: "service:gluetun"
+    # Espera o Gluetun ficar "healthy" e é reiniciado junto quando o compose
+    # reinicia/recria o Gluetun. Quedas fora do compose (roteador, internet)
+    # são cobertas pelo scripts/vigiar-gluetun.sh no cron (STACK.md 5.1).
+    depends_on:
+      gluetun:
+        condition: service_healthy
+        restart: true
     environment:
       - PUID=${PUID}
       - PGID=${PGID}
@@ -94,8 +101,13 @@ services:
     user: "${PUID}:${PGID}"
     network_mode: "service:gluetun"
     depends_on:
-      - qbittorrent
-      - prowlarr
+      gluetun:
+        condition: service_healthy
+        restart: true
+      qbittorrent:
+        condition: service_started
+      prowlarr:
+        condition: service_started
     volumes:
       - /Volume3/ssd/appdata/cross-seed:/config
       - /Volume2/data:/data

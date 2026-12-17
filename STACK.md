@@ -234,6 +234,18 @@ Ports reserved for inactive or planned services: 8081 (Stirling), 8180 (YACReade
 
 **qBittorrent**
 - `network_mode: service:gluetun`: all traffic goes through the VPN. If Gluetun goes down, qBittorrent has no network (intended).
+- **Comes back on its own after a Gluetun drop.** With `network_mode: service:gluetun`, when Gluetun restarts (internet outage, router reboot), qBittorrent and cross-seed get stuck in the old network or stop with `Exited (255)`, and `restart: unless-stopped` does not bring them back. Two pieces fix it:
+  - `depends_on: gluetun: {condition: service_healthy, restart: true}` on both: when *compose* restarts or recreates Gluetun (updates, `up -d`), they wait for Gluetun to be healthy and are restarted along with it. Needs Compose 2.17 or newer.
+  - `scripts/watch-gluetun.sh` in cron every 30 min (`/etc/cron.d/watch-gluetun`, run as a user with Docker access): if Gluetun is *healthy* and either one is stopped or on a network other than the current Gluetun's, it recreates just that one with `docker compose up -d --no-deps --force-recreate`. It also checks that qBittorrent's listen port is the current forwarded port (`/tmp/gluetun/forwarded_port`) and fixes it through the API, since Gluetun only notifies qBittorrent when the VPN connects. It does nothing while Gluetun is unhealthy and only logs (`logs/watch-gluetun.log`) when it acts. Diagnosis without changes: `sh scripts/watch-gluetun.sh --test`.
+
+```sh
+cat > /etc/cron.d/watch-gluetun <<'CRON'
+SHELL=/bin/sh
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+*/30 * * * * root sh /Volume3/ssd/scripts/watch-gluetun.sh
+CRON
+chmod 644 /etc/cron.d/watch-gluetun
+```
 - Volumes: `/data` (Volume2), `/comics`, and the three Volume1 folders, outside automation.
 - On first run, the temporary password shows up in `docker logs qbittorrent`. Under **Tools → Options → WebUI**, change the username and password and tick *bypass authentication for clients on localhost*.
 
@@ -437,6 +449,8 @@ Check the lockfile before digging into network, VPN or ports.
 
 **Plex shows no "(hw)" in the Dashboard while transcoding**: `docker exec plex ls -l /dev/dri` must list `renderD128`; `RENDER_GID` in `.env` must be its GID (`ls -ln /dev/dri`). If the device is `crw-------` (root only), the group isn't enough: the permission has to be opened on the host.
 
+**qBittorrent/cross-seed `Exited (255)` or no WebUI after an internet outage**: Gluetun restarted and both stayed on the old network. `watch-gluetun.sh` fixes it within 30 min once Gluetun is *healthy*; by hand: `docker compose up -d --no-deps --force-recreate qbittorrent cross-seed`. If they didn't come back, check `logs/watch-gluetun.log` and `docker inspect -f '{{.State.Health.Status}}' gluetun`.
+
 **NAS slow or freezing**: make sure `audiomuse-worker` wasn't re-enabled on the NAS by mistake (`docker ps`).
 
 ---
@@ -537,6 +551,7 @@ docker exec yacreaderlibrary-server YACReaderLibraryServer remove-library <name>
 | Dec 5, 2026 | Compose split into active/inactive, env.example and this documentation |
 | Dec 8, 2026 | Documented the Trakt → Agregarr → Radarr/Sonarr flow (missing list items) |
 | Dec 9, 2026 | Jellyseerr (deprecated) replaced by Seerr (`ghcr.io/seerr-team/seerr`): service, container and config folder renamed to `seerr`, `init: true`, config owned by 1000:1000, tunnel route changed to `http://seerr:5055` |
+| Dec 17, 2026 | qBittorrent and cross-seed now come back on their own after a Gluetun drop: `depends_on` with `service_healthy` + `restart: true`, plus `watch-gluetun.sh` in cron every 30 min |
 | Dec 16, 2026 | Rewind added (`bernardogiordano/rewind`, port 42000), reads `navidrome.db` read-only; published at `rewind.example.com` behind Access OTP |
 | Dec 12, 2026 | MeTube added (`ghcr.io/alexta69/metube`, port 8082, data in `appdata/metube`), published at `metube.example.com` behind its own Access Application, for one-off audio downloads |
 | Dec 11, 2026 | Plex moved from the native TOS app to the `plex` container (`lscr.io/linuxserver/plex`, host network, `/dev/dri` + `group_add`), because the native app stopped coming back on its own after outages |
