@@ -234,6 +234,18 @@ Portas reservadas para serviços inativos ou planejados: 8081 (Stirling), 8180 (
 
 **qBittorrent**
 - `network_mode: service:gluetun`: todo o tráfego sai pela VPN. Se o Gluetun cai, o qBittorrent fica sem rede (comportamento desejado).
+- **Volta sozinho depois de queda do Gluetun.** Com `network_mode: service:gluetun`, quando o Gluetun reinicia (internet caiu, roteador reiniciado), qBittorrent e cross-seed ficam presos na rede antiga ou param com `Exited (255)`, e o `restart: unless-stopped` não os traz de volta. Duas peças resolvem:
+  - `depends_on: gluetun: {condition: service_healthy, restart: true}` nos dois: quando o *compose* reinicia ou recria o Gluetun (atualização de domingo, `up -d`), eles esperam o Gluetun ficar saudável e são reiniciados junto. Exige Compose 2.17 ou mais novo.
+  - `scripts/vigiar-gluetun.sh` no cron a cada 30 min (`/etc/cron.d/vigiar-gluetun`, usuário com acesso ao Docker): se o Gluetun está *healthy* e algum dos dois está parado ou numa rede diferente da do Gluetun atual, recria só ele com `docker compose up -d --no-deps --force-recreate`. Também confere se a porta de escuta do qBittorrent é a porta encaminhada atual (`/tmp/gluetun/forwarded_port`) e corrige pela API, porque o Gluetun só avisa o qBittorrent na hora em que a VPN conecta. Não faz nada enquanto o Gluetun não estiver saudável, e só escreve no log (`logs/vigiar-gluetun.log`) quando age. Diagnóstico sem mudar nada: `sh scripts/vigiar-gluetun.sh --teste`.
+
+```sh
+cat > /etc/cron.d/vigiar-gluetun <<'CRON'
+SHELL=/bin/sh
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+*/30 * * * * root sh /Volume3/ssd/scripts/vigiar-gluetun.sh
+CRON
+chmod 644 /etc/cron.d/vigiar-gluetun
+```
 - Volumes: `/data` (Volume2), `/comics`, e os três diretórios do Volume1, fora da automação.
 - Na primeira execução, a senha temporária aparece em `docker logs qbittorrent`. Em **Tools → Options → WebUI**, trocar usuário e senha e marcar *bypass authentication for clients on localhost*.
 
@@ -438,6 +450,8 @@ Verifique o lockfile antes de investigar rede, VPN ou portas.
 
 **Plex sem "(hw)" no Painel ao transcodificar**: `docker exec plex ls -l /dev/dri` deve listar `renderD128`; o `RENDER_GID` do `.env` precisa ser o GID dele (`ls -ln /dev/dri`). Se o dispositivo estiver `crw-------` (só root), o grupo não basta: é preciso liberar a permissão no host.
 
+**qBittorrent/cross-seed `Exited (255)` ou sem WebUI depois de queda de internet**: o Gluetun reiniciou e os dois ficaram na rede antiga. O `vigiar-gluetun.sh` resolve em até 30 min depois que o Gluetun fica *healthy*; à mão: `docker compose up -d --no-deps --force-recreate qbittorrent cross-seed`. Se não voltou, veja `logs/vigiar-gluetun.log` e `docker inspect -f '{{.State.Health.Status}}' gluetun`.
+
 **NAS lento ou travando**: confira se o `audiomuse-worker` não foi reativado no NAS por engano (`docker ps`).
 
 ---
@@ -538,6 +552,7 @@ docker exec yacreaderlibrary-server YACReaderLibraryServer remove-library <nome>
 | 05/12/2026 | Scrobbles centralizados no multi-scrobbler (Spotify + Navidrome → Koito, ListenBrainz, Last.fm) |
 | 05/12/2026 | Compose consolidado (ativos/inativos), env.example e esta documentação |
 | 09/12/2026 | Jellyseerr (descontinuado) trocado pelo Seerr (`ghcr.io/seerr-team/seerr`): serviço, container e pasta de config renomeados para `seerr`, `init: true`, config com dono 1000:1000, rota do túnel trocada para `http://seerr:5055` |
+| 17/12/2026 | qBittorrent e cross-seed passam a voltar sozinhos depois de queda do Gluetun: `depends_on` com `service_healthy` + `restart: true` e o script `vigiar-gluetun.sh` no cron a cada 30 min |
 | 16/12/2026 | Rewind adicionado (`bernardogiordano/rewind`, porta 42000), lê o `navidrome.db` em somente leitura; publicado em `rewind.example.com` atrás do Access OTP |
 | 12/12/2026 | MeTube adicionado (`ghcr.io/alexta69/metube`, porta 8082, dados em `appdata/metube`), publicado em `metube.example.com` atrás de uma Application do Access própria, para downloads avulsos de áudio |
 | 11/12/2026 | Plex migrado do app nativo do TOS para o container `plex` (`lscr.io/linuxserver/plex`, host network, `/dev/dri` + `group_add`), porque o app nativo deixou de voltar sozinho após quedas |

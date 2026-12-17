@@ -36,6 +36,7 @@ Setup do meu servidor doméstico: mídia (filmes, séries, música), descoberta 
 | [env.example](env.example) | Modelo do `.env` (só nomes de variáveis) |
 | [digarr.env.example](digarr.env.example) | Modelo do `env_file` do Digarr |
 | [koito/](koito/) | Guia do Koito + multi-scrobbler, configs do multi-scrobbler e um script para corrigir exports do ListenBrainz |
+| [scripts/vigiar-gluetun.sh](scripts/vigiar-gluetun.sh) | Religa qBittorrent e cross-seed quando o Gluetun reinicia (cron a cada 30 min, ver STACK.md 5.1) |
 
 ## Decisões principais
 
